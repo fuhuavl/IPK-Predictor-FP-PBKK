@@ -4,7 +4,21 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 
+DARK_BG = "#0f172a"
+CARD_BG = "#1e293b"
+GRID = "#334155"
+TEXT = "#f8fafc"
+
 API_URL = "http://localhost:8000"
+
+@st.cache_data(ttl=300)
+def load_data(token):
+    return pd.DataFrame(
+        requests.get(
+            f"{API_URL}/data",
+            params={"token": token}
+        ).json()
+    )
 
 COLORS = {
     "Sangat memuaskan":  "#86efac",
@@ -16,19 +30,71 @@ TREND = "#94a3b8"
 
 def style(fig):
     fig.update_layout(
-        plot_bgcolor="white", paper_bgcolor="white",
-        font=dict(family="sans-serif", size=12, color="#374151"),
-        title_font=dict(size=14, color="#111827"),
-        margin=dict(t=48, b=36, l=48, r=16),
-        legend=dict(title_text="", bgcolor="rgba(0,0,0,0)"),
-        xaxis=dict(showgrid=True, gridcolor="#f3f4f6", linecolor="#e5e7eb",
-                   zeroline=False, tickfont=dict(color="#6b7280")),
-        yaxis=dict(showgrid=True, gridcolor="#f3f4f6", linecolor="#e5e7eb",
-                   zeroline=False, tickfont=dict(color="#6b7280")),
+        template="plotly_dark",
+        plot_bgcolor=CARD_BG,
+        paper_bgcolor=CARD_BG,
+        font=dict(
+            family="sans-serif",
+            size=12,
+            color=TEXT
+        ),
+        title_font=dict(
+            size=14,
+            color=TEXT
+        ),
+        margin=dict(
+            t=48,
+            b=36,
+            l=48,
+            r=16
+        ),
+        legend=dict(
+            title_text="",
+            bgcolor="rgba(0,0,0,0)"
+        ),
+        xaxis=dict(
+            showgrid=True,
+            gridcolor=GRID,
+            linecolor=GRID,
+            zeroline=False
+        ),
+        yaxis=dict(
+            showgrid=True,
+            gridcolor=GRID,
+            linecolor=GRID,
+            zeroline=False
+        ),
     )
     return fig
 
 st.set_page_config(page_title="Student Performance Predictor", layout="wide")
+
+st.markdown("""
+<style>
+
+.stApp{
+    background-color:#0f172a;
+}
+
+[data-testid="stMetric"]{
+    background-color:#1e293b;
+}
+
+[data-testid="stDataFrame"]{
+    background-color:#111827;
+}
+
+div[data-testid="stPlotlyChart"]{
+    background-color:#1e293b;
+    border-radius:12px;
+    padding:10px;
+}
+
+</style>
+""", unsafe_allow_html=True)
+
+if "prediction" not in st.session_state:
+    st.session_state.prediction = None
 
 if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
@@ -104,32 +170,47 @@ def show_predictor():
 
     with col_in:
         kepanitiaan = st.number_input("Jumlah Kepanitiaan & Organisasi", min_value=0, max_value=10, value=3, step=1)
-        jam_tidur   = st.slider("Jam Tidur per Hari", 4.0, 10.0, 7.0, 0.5)
+        jam_tidur = st.slider("Jam Tidur per Hari", 1.0, 10.0, 7.0, 0.5)        
         jam_belajar = st.slider("Jam Belajar per Hari", 1.0, 10.0, 4.0, 0.5)
-        angkatan    = st.selectbox("Angkatan", [2021, 2022, 2023, 2024])
+        angkatan    = st.selectbox("Angkatan", [2021, 2022, 2023, 2024, 2025])
         semester    = st.selectbox("Semester", list(range(1, 9)))
         predict_btn = st.button("Predict Score", use_container_width=True)
 
     with col_out:
+
         if predict_btn:
+
             try:
+
                 res = requests.post(
                     f"{API_URL}/predict",
                     params={"token": token},
                     json={
                         "kepanitiaan_org": kepanitiaan,
-                        "jam_tidur":       jam_tidur,
-                        "jam_belajar":     jam_belajar,
-                        "angkatan":        angkatan,
-                        "semester":        semester,
-                    },
+                        "jam_tidur": jam_tidur,
+                        "jam_belajar": jam_belajar,
+                        "angkatan": angkatan,
+                        "semester": semester,
+                    }
                 ).json()
 
-                st.metric("Prediksi IPK", f"{res['predicted_ipk']:.2f} / 4.00")
-                st.metric("Predikat", res["predikat"])
+                st.session_state.prediction = res
 
             except Exception as e:
                 st.error(f"Prediksi gagal: {e}")
+
+        if st.session_state.prediction:
+
+            st.metric(
+                "Prediksi IPK",
+                f"{st.session_state.prediction['predicted_ipk']:.2f} / 4.00"
+            )
+
+            st.metric(
+                "Predikat",
+                st.session_state.prediction["predikat"]
+            )
+
         else:
             st.info("Isi input di kiri dan klik Predict Score.")
 
@@ -138,9 +219,7 @@ if role == "admin":
 
     with tab1:
         try:
-            df = pd.DataFrame(
-                requests.get(f"{API_URL}/data", params={"token": token}).json()
-            )
+            df = load_data(token)
         except Exception as e:
             st.error(f"Gagal memuat data: {e}")
             st.stop()
@@ -175,13 +254,13 @@ if role == "admin":
 
         with col3:
             avg_angkatan = df.groupby("angkatan")["ipk"].mean().reset_index()
-            avg_angkatan["angkatan"] = avg_angkatan["angkatan"].astype(str)
+            avg_angkatan["angkatan"] = avg_angkatan["angkatan"].astype(str).str[-2:]
             fig3 = px.bar(
                 avg_angkatan, x="angkatan", y="ipk",
                 title="Rata-Rata IPK per Angkatan",
                 labels={"angkatan": "Angkatan", "ipk": "Rata-Rata IPK"},
                 color="angkatan",
-                color_discrete_sequence=["#a5b4fc", "#c4b5fd", "#93c5fd", "#86efac"],
+                color_discrete_sequence=["#a5b4fc","#c4b5fd","#93c5fd","#86efac","#f9a8d4",]
             )
             fig3.update_traces(marker_line_width=0)
             st.plotly_chart(style(fig3), use_container_width=True, config={"displayModeBar": False})
@@ -193,31 +272,86 @@ if role == "admin":
                 labels=counts["Predikat"],
                 values=counts["Jumlah"],
                 hole=0.55,
+                textfont=dict(
+                    color="white",
+                    size=12
+                ),
                 marker=dict(
                     colors=[COLORS.get(p, "#ccc") for p in counts["Predikat"]],
-                    line=dict(color="white", width=3),
+                    line=dict(
+                        color=CARD_BG,
+                        width=3
+                    ),
                 ),
-                textinfo="label+percent",
-                textfont=dict(size=12),
-                hovertemplate="%{label}: %{value} mahasiswa<extra></extra>",
             ))
             fig4.update_layout(
-                title="Distribusi Predikat IPK",
-                plot_bgcolor="white", paper_bgcolor="white",
-                font=dict(family="sans-serif", size=12, color="#374151"),
-                title_font=dict(size=14, color="#111827"),
-                margin=dict(t=48, b=36, l=16, r=16),
-                legend=dict(title_text="", bgcolor="rgba(0,0,0,0)"),
-                annotations=[dict(
+            template="plotly_dark",
+            title="Distribusi Predikat IPK",
+            plot_bgcolor=CARD_BG,
+            paper_bgcolor=CARD_BG,
+            font=dict(
+                family="sans-serif",
+                size=12,
+                color=TEXT,
+            ),
+            title_font=dict(
+                size=14,
+                color=TEXT,
+            ),
+            margin=dict(
+                t=48,
+                b=36,
+                l=16,
+                r=16,
+            ),
+            legend=dict(
+                title_text="",
+                bgcolor="rgba(0,0,0,0)",
+                font=dict(color=TEXT),
+            ),
+            annotations=[
+                dict(
                     text=f"<b>{len(df)}</b><br>mahasiswa",
-                    x=0.5, y=0.5, font=dict(size=13, color="#374151"),
+                    x=0.5,
+                    y=0.5,
+                    font=dict(
+                        size=13,
+                        color=TEXT
+                    ),
                     showarrow=False,
-                )],
-            )
+                )
+            ],
+        )
             st.plotly_chart(fig4, use_container_width=True, config={"displayModeBar": False})
 
         with st.expander("Data Mahasiswa"):
-            st.dataframe(df, use_container_width=True, hide_index=True)
+
+            styled_df = (
+                df.style
+                .set_properties(
+                    **{
+                        "background-color": "#111827",
+                        "color": "#ffffff",
+                        "border-color": "#374151"
+                    }
+                )
+                .set_table_styles([
+                    {
+                        "selector": "th",
+                        "props": [
+                            ("background-color", "#1f2937"),
+                            ("color", "white"),
+                            ("font-weight", "bold")
+                        ]
+                    }
+                ])
+            )
+
+            st.dataframe(
+                styled_df,
+                use_container_width=True,
+                hide_index=True
+            )
 
     with tab2:
         st.subheader("Prediksi IPK Semester")
@@ -227,3 +361,4 @@ else:
     st.subheader("Prediksi IPK Semester")
     st.write("Masukkan data kebiasaan belajar kamu untuk memprediksi IPK.")
     show_predictor()
+
