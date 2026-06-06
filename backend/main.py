@@ -29,7 +29,7 @@ N = 200
 kepanitiaan_org = np.random.randint(0, 10, N)
 jam_tidur       = np.random.uniform(4, 9, N)
 jam_belajar     = np.random.uniform(1, 8, N)
-angkatan        = np.random.choice([2021, 2022, 2023, 2024], N)
+angkatan        = np.random.choice([2021, 2022, 2023, 2024, 2025], N)
 semester        = np.random.randint(1, 9, N)
 
 ipk = (
